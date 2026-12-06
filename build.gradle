@@ -1,0 +1,116 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+repositories { mavenCentral() }
+
+def lwjglVersion = '3.3.6'
+def osName = System.getProperty('os.name').toLowerCase()
+def osArch = System.getProperty('os.arch').toLowerCase()
+def lwjglNatives =
+    osName.contains('win') ? (osArch.contains('aarch64') ? 'natives-windows-arm64' : 'natives-windows') :
+    osName.contains('mac') ? (osArch.contains('aarch64') ? 'natives-macos-arm64' : 'natives-macos') :
+                             (osArch.contains('aarch64') ? 'natives-linux-arm64' : 'natives-linux')
+
+dependencies {
+    implementation platform("org.lwjgl:lwjgl-bom:$lwjglVersion")
+    implementation 'org.lwjgl:lwjgl'
+    implementation 'org.lwjgl:lwjgl-glfw'
+    implementation 'org.lwjgl:lwjgl-opengl'
+    runtimeOnly "org.lwjgl:lwjgl::$lwjglNatives"
+    runtimeOnly "org.lwjgl:lwjgl-glfw::$lwjglNatives"
+    runtimeOnly "org.lwjgl:lwjgl-opengl::$lwjglNatives"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('jar') {
+    archiveFileName = 'UniverseEngine.jar'
+}
+
+// `gradlew run` opens the launcher (same as the .exe). The launcher starts the engine in its own process.
+application {
+    mainClass = 'ue.Launcher.Launcher'
+    applicationDefaultJvmArgs = ['-Xmx256m', '-Dfile.encoding=UTF-8']
+}
+
+tasks.named('run') {
+    workingDir = projectDir
+}
+
+// `gradlew runEngine` starts the engine directly with the saved settings, without the launcher.
+tasks.register('runEngine', JavaExec) {
+    group = 'application'
+    description = 'Runs the engine directly with the saved settings (no launcher)'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'ue.Game.Main'
+    workingDir = projectDir
+    jvmArgs = ['-Xmx3g', '-Djava.awt.headless=true', '--enable-native-access=ALL-UNNAMED']
+    if (osName.contains('mac')) { jvmArgs '-XstartOnFirstThread' }
+}
+
+// ---------------------------------------------------------------- UniverseEngine.exe
+// `gradlew buildExe` produces dist/UniverseEngine/UniverseEngine.exe with its own Java runtime and the assets folder.
+// Needs a full JDK 17+ (it ships jpackage). No WiX or installer tools are needed for an app image.
+def distRoot = layout.projectDirectory.dir('dist').asFile
+def appInputDir = layout.buildDirectory.dir('jpackage-input').get().asFile
+def jpackageBin = new File(System.getProperty('java.home'), 'bin/jpackage' + (osName.contains('win') ? '.exe' : ''))
+
+tasks.register('cleanAppInput', Delete) {
+    delete appInputDir
+}
+
+tasks.register('cleanDist', Delete) {
+    delete new File(distRoot, 'UniverseEngine')
+}
+
+tasks.register('copyAppLibs', Copy) {
+    dependsOn 'cleanAppInput', 'jar'
+    from tasks.named('jar')
+    from configurations.runtimeClasspath
+    into appInputDir
+}
+
+tasks.register('packageExe', Exec) {
+    dependsOn 'copyAppLibs', 'cleanDist'
+    doFirst {
+        if (!jpackageBin.exists()) {
+            throw new GradleException("jpackage was not found at ${jpackageBin}. Run Gradle with a full JDK 17 or newer, not a JRE.")
+        }
+        distRoot.mkdirs()
+    }
+    executable = jpackageBin.absolutePath
+    args '--type', 'app-image',
+         '--name', 'UniverseEngine',
+         '--dest', distRoot.absolutePath,
+         '--input', appInputDir.absolutePath,
+         '--main-jar', 'UniverseEngine.jar',
+         '--main-class', 'ue.Launcher.Launcher',
+         '--app-version', '1.0',
+         '--vendor', 'Kyriadon',
+         '--description', 'Universe Engine',
+         '--add-modules', 'java.se,jdk.unsupported',
+         '--java-options', '-Dfile.encoding=UTF-8'
+    if (osName.contains('win')) {
+        args '--icon', file('packaging/icon.ico').absolutePath
+    }
+}
+
+tasks.register('copyDistAssets', Copy) {
+    dependsOn 'packageExe'
+    from 'assets'
+    into new File(distRoot, 'UniverseEngine/assets')
+}
+
+tasks.register('buildExe') {
+    group = 'distribution'
+    description = 'Builds dist/UniverseEngine/UniverseEngine.exe (launcher + engine + Java runtime + assets)'
+    dependsOn 'copyDistAssets'
+    doLast {
+        println "Done. Open: ${new File(distRoot, 'UniverseEngine')}" + File.separator + "UniverseEngine" + (osName.contains('win') ? '.exe' : '')
+    }
+}

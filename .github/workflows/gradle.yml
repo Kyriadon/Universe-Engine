@@ -1,0 +1,41 @@
+
+name: Build Universe Engine EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Build Windows executable
+        run: .\gradlew.bat buildExe
+
+      - name: Verify executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path "dist/UniverseEngine/UniverseEngine.exe")) {
+            throw "UniverseEngine.exe was not generated!"
+          }
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: UniverseEngine-Windows-EXE
+          path: dist/UniverseEngine/
+          if-no-files-found: error
