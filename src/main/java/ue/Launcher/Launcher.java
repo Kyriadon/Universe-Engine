@@ -120,19 +120,19 @@ public final class Launcher {
     }
 
     static BufferedImage loadBackground() {
-    try (java.io.InputStream in =
-            Launcher.class.getResourceAsStream("/background.png")) {
+        try (java.io.InputStream in =
+                Launcher.class.getResourceAsStream("/background.png")) {
 
-        if (in != null) {
-            return ImageIO.read(in);
+            if (in != null) {
+                return ImageIO.read(in);
+            }
+
+        } catch (Exception e) {
+            System.err.println("Could not load launcher background: " + e);
         }
 
-    } catch (Exception e) {
-        System.err.println("Could not load launcher background: " + e);
+        return null;
     }
-
-    return null;
-}
 
     // ------------------------------------------------------------------ window
     void open() {
@@ -361,50 +361,50 @@ public final class Launcher {
             setOpaque(false);
         }
 
-@Override
-protected void paintComponent(Graphics g0) {
-    Graphics2D g = (Graphics2D) g0.create();
-    Ui.aa(g);
+        @Override
+        protected void paintComponent(Graphics g0) {
+            Graphics2D g = (Graphics2D) g0.create();
+            Ui.aa(g);
 
-    int w = getWidth();
-    int h = getHeight();
+            int w = getWidth();
+            int h = getHeight();
 
-    double radius = (rounded && !launcherFull) ? 18 : 0;
+            double radius = (rounded && !launcherFull) ? 18 : 0;
 
-    Shape surface = Ui.rr(0, 0, w, h, radius);
+            Shape surface = Ui.rr(0, 0, w, h, radius);
 
-    g.setClip(surface);
+            g.setClip(surface);
 
-    if (backgroundImage != null) {
-        double scale = Math.max(
-                w / (double) backgroundImage.getWidth(),
-                h / (double) backgroundImage.getHeight()
-        );
+            if (backgroundImage != null) {
+                double scale = Math.max(
+                        w / (double) backgroundImage.getWidth(),
+                        h / (double) backgroundImage.getHeight()
+                );
 
-        int iw = (int) Math.ceil(backgroundImage.getWidth() * scale);
-        int ih = (int) Math.ceil(backgroundImage.getHeight() * scale);
+                int iw = (int) Math.ceil(backgroundImage.getWidth() * scale);
+                int ih = (int) Math.ceil(backgroundImage.getHeight() * scale);
 
-        int ix = (w - iw) / 2;
-        int iy = (h - ih) / 2;
+                int ix = (w - iw) / 2;
+                int iy = (h - ih) / 2;
 
-        g.drawImage(backgroundImage, ix, iy, iw, ih, null);
-    } else {
-        g.setColor(Color.BLACK);
-        g.fillRect(0, 0, w, h);
-    }
+                g.drawImage(backgroundImage, ix, iy, iw, ih, null);
+            } else {
+                g.setColor(Color.BLACK);
+                g.fillRect(0, 0, w, h);
+            }
 
-    // Dark overlay keeps launcher text and controls readable.
-    g.setColor(new Color(0, 0, 0, 145));
-    g.fillRect(0, 0, w, h);
+            // Dark overlay keeps launcher text and controls readable.
+            g.setColor(new Color(0, 0, 0, 145));
+            g.fillRect(0, 0, w, h);
 
-    g.setClip(null);
+            g.setClip(null);
 
-    g.setColor(new Color(255, 255, 255, 24));
-    g.setStroke(new BasicStroke(1f));
-    g.draw(Ui.rr(0.5, 0.5, w - 1, h - 1, radius));
+            g.setColor(new Color(255, 255, 255, 24));
+            g.setStroke(new BasicStroke(1f));
+            g.draw(Ui.rr(0.5, 0.5, w - 1, h - 1, radius));
 
-    g.dispose();
-}
+            g.dispose();
+        }
     }
 
     final class TitleBar extends JPanel {
