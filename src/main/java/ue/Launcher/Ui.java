@@ -1247,41 +1247,41 @@ static class Segmented extends JComponent
             Color textColor = Theme.TEXT;
             Shape button = rr(x, y, bw, bh, 8f);
 
-Color normal;
-Color hovered;
+            Color normal;
+            Color hovered;
 
-if (kind == PRIMARY) {
-    normal = new Color(25, 25, 25, 245);
-    hovered = new Color(43, 43, 43, 250);
-} else if (kind == DANGER) {
-    normal = new Color(35, 12, 14, 230);
-    hovered = new Color(53, 19, 22, 240);
-} else {
-    normal = new Color(8, 8, 8, 185);
-    hovered = new Color(29, 29, 29, 225);
-}
+            if (kind == PRIMARY) {
+                normal = new Color(25, 25, 25, 245);
+                hovered = new Color(43, 43, 43, 250);
+            } else if (kind == DANGER) {
+                normal = new Color(35, 12, 14, 230);
+                hovered = new Color(53, 19, 22, 240);
+            } else {
+                normal = new Color(8, 8, 8, 185);
+                hovered = new Color(29, 29, 29, 225);
+            }
 
-Color edge = kind == DANGER
-        ? Theme.alpha(Theme.RED, hover ? 190 : 110)
-        : new Color(255, 255, 255, hover ? 65 : 32);
+            Color edge = kind == DANGER
+                    ? Theme.alpha(Theme.RED, hover ? 190 : 110)
+                    : new Color(255, 255, 255, hover ? 65 : 32);
 
-g.setColor(!isEnabled()
-        ? new Color(15, 15, 15, 180)
-        : hover ? hovered : normal);
+            g.setColor(!isEnabled()
+                    ? new Color(15, 15, 15, 180)
+                    : hover ? hovered : normal);
 
-g.fill(button);
+            g.fill(button);
 
-g.setColor(edge);
-g.setStroke(new BasicStroke(1f));
-g.draw(button);
+            g.setColor(edge);
+            g.setStroke(new BasicStroke(1f));
+            g.draw(button);
 
-if (!isEnabled()) {
-    textColor = Theme.DIM;
-} else if (kind == DANGER) {
-    textColor = Theme.RED;
-} else {
-    textColor = Theme.TEXT;
-}
+            if (!isEnabled()) {
+                textColor = Theme.DIM;
+            } else if (kind == DANGER) {
+                textColor = Theme.RED;
+            } else {
+                textColor = Theme.TEXT;
+            }
 
             float textWidth = textW(g, f, text);
             text(
