@@ -142,13 +142,8 @@ public final class Launcher {
         backgroundImage = loadBackground();
         f = new JFrame("Universe Engine");
         f.setUndecorated(true);
+        f.setBackground(new Color(8, 10, 16));
         rounded = false;
-        try {
-            f.setBackground(new Color(0, 0, 0, 0));
-            rounded = true;
-        } catch (RuntimeException ex) {
-            rounded = false;
-        }
         if (icon != null) f.setIconImage(icon);
         f.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         f.getRootPane().setOpaque(false);
@@ -373,7 +368,7 @@ public final class Launcher {
 
             Shape surface = Ui.rr(0, 0, w, h, radius);
 
-            g.setClip(surface);
+            g.clip(surface);
 
             if (backgroundImage != null) {
                 double scale = Math.max(
@@ -397,7 +392,7 @@ public final class Launcher {
             g.setColor(new Color(0, 0, 0, 145));
             g.fillRect(0, 0, w, h);
 
-            g.setClip(null);
+
 
             g.setColor(new Color(255, 255, 255, 24));
             g.setStroke(new BasicStroke(1f));
