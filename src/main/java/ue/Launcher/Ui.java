@@ -23,6 +23,7 @@ import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -31,6 +32,7 @@ import java.util.function.Consumer;
 import java.awt.event.HierarchyEvent;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
+import javax.imageio.ImageIO;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -1454,12 +1456,100 @@ static class Segmented extends JComponent
     }
 
     /** Mock game screen showing the HUD as it will look with the current settings. */
-    static class HudPreview extends Block {
+    static class HudPreview extends Block implements Motion.Animated {
         final Settings s;
 
-        HudPreview(Settings s) { this.s = s; }
+        /** The picture is drawn slightly larger than the box so it can drift without showing an edge. */
+        private static final double ZOOM = 1.08;
+        private static BufferedImage backdropSrc;
+        private static boolean backdropTried;
+
+        private BufferedImage cover;     // the picture scaled to cover the box (with ZOOM), cached per size
+        private int coverW = -1, coverH = -1;
+        private double phase;            // seconds of drift, continuous across hide / show
+        private double last = -1.0;
+
+        HudPreview(Settings s) {
+            this.s = s;
+            addHierarchyListener(e -> {
+                if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) startMotion();
+            });
+        }
 
         @Override public Dimension getPreferredSize() { return new Dimension(560, 262); }
+
+        // ---- background picture: /example.png, or /example.jpg if that is what is in the resources ----------------
+
+        private static synchronized BufferedImage backdropSource() {
+            if (!backdropTried) {
+                backdropTried = true;
+                for (String n : new String[]{"/example.png", "/example.jpg"}) {
+                    try (java.io.InputStream in = HudPreview.class.getResourceAsStream(n)) {
+                        if (in == null) continue;
+                        BufferedImage im = ImageIO.read(in);
+                        if (im != null) { backdropSrc = im; break; }
+                    } catch (Exception ignored) { }
+                }
+            }
+            return backdropSrc;
+        }
+
+        private static BufferedImage scaleTo(BufferedImage src, int tw, int th) {
+            BufferedImage cur = src;
+            int cw = src.getWidth(), ch = src.getHeight();
+            while (cw / 2 >= tw && ch / 2 >= th) {
+                cw /= 2;
+                ch /= 2;
+                BufferedImage n = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_RGB);
+                Graphics2D gr = n.createGraphics();
+                gr.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                gr.drawImage(cur, 0, 0, cw, ch, null);
+                gr.dispose();
+                cur = n;
+            }
+            BufferedImage out = new BufferedImage(tw, th, BufferedImage.TYPE_INT_RGB);
+            Graphics2D gr = out.createGraphics();
+            gr.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+            gr.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            gr.drawImage(cur, 0, 0, tw, th, null);
+            gr.dispose();
+            return out;
+        }
+
+        /** The picture scaled to cover a w x h box (plus the drift margin), cached; null if there is no picture. */
+        private BufferedImage coverFor(int w, int h) {
+            BufferedImage src = backdropSource();
+            if (src == null || w < 8 || h < 8) return null;
+            if (cover == null || coverW != w || coverH != h) {
+                double sc = Math.max(w * ZOOM / src.getWidth(), h * ZOOM / src.getHeight());
+                int tw = Math.max(w, (int) Math.ceil(src.getWidth() * sc));
+                int th = Math.max(h, (int) Math.ceil(src.getHeight() * sc));
+                cover = scaleTo(src, tw, th);
+                coverW = w;
+                coverH = h;
+            }
+            return cover;
+        }
+
+        // ---- motion: slow drift normally, a still picture when "Reduce motion" is on ------------------------------
+
+        private void startMotion() {
+            if (Motion.reduced || !isShowing() || backdropSource() == null) return;
+            last = -1.0;
+            Motion.run(this);
+        }
+
+        @Override public boolean tick(double now) {
+            if (Motion.reduced || !isShowing() || backdropSource() == null) {
+                last = -1.0;
+                if (Motion.reduced) repaint();   // settle on the still frame
+                return false;
+            }
+            if (last >= 0.0) phase += Math.min(0.1, now - last);
+            last = now;
+            repaint();
+            return true;
+        }
 
         @Override protected void paintComponent(Graphics g0) {
             Graphics2D g = (Graphics2D) g0.create();
@@ -1470,16 +1560,29 @@ static class Segmented extends JComponent
             g.fill(box);
             Shape oldClip = g.getClip();
             g.clip(box);
-            Random rnd = new Random(7);
-            for (int i = 0; i < 90; i++) {
-                int x = rnd.nextInt(Math.max(1, w)), y = rnd.nextInt(Math.max(1, h));
-                g.setColor(new Color(255, 255, 255, 40 + rnd.nextInt(130)));
-                int sz = rnd.nextInt(5) == 0 ? 2 : 1;
-                g.fillRect(x, y, sz, sz);
+            BufferedImage pic = coverFor(w, h);
+            if (pic != null) {
+                // the picture, clipped into the rounded box; drifts slowly, or sits still with reduced motion
+                double mx = (pic.getWidth() - w) / 2.0, my = (pic.getHeight() - h) / 2.0;
+                double dx = 0.0, dy = 0.0;
+                if (!Motion.reduced) {
+                    dx = 0.85 * mx * Math.sin(phase * (2.0 * Math.PI / 38.0));
+                    dy = 0.85 * my * Math.sin(phase * (2.0 * Math.PI / 53.0) + 1.3);
+                }
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g.drawImage(pic, AffineTransform.getTranslateInstance(-mx + dx, -my + dy), null);
+            } else {
+                // no picture found: the original sky
+                Random rnd = new Random(7);
+                for (int i = 0; i < 90; i++) {
+                    int x = rnd.nextInt(Math.max(1, w)), y = rnd.nextInt(Math.max(1, h));
+                    g.setColor(new Color(255, 255, 255, 40 + rnd.nextInt(130)));
+                    int sz = rnd.nextInt(5) == 0 ? 2 : 1;
+                    g.fillRect(x, y, sz, sz);
+                }
+                g.setPaint(new GradientPaint(0, h - 70, new Color(30, 80, 170, 0), 0, h, new Color(40, 110, 220, 90)));
+                g.fill(new Ellipse2D.Double(-w * 0.3, h - 36, w * 1.6, h));
             }
-            // a hint of planet limb along the bottom
-            g.setPaint(new GradientPaint(0, h - 70, new Color(30, 80, 170, 0), 0, h, new Color(40, 110, 220, 90)));
-            g.fill(new Ellipse2D.Double(-w * 0.3, h - 36, w * 1.6, h));
             double k = Math.max(0.3, Math.min(1.0, (w - 24) / (double) Hud.BW));
             BufferedImage img = Hud.render(s, Hud.sample(s), k);
             boolean right = "tr".equals(s.hudCorner) || "br".equals(s.hudCorner);
