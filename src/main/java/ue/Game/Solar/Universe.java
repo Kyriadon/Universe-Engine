@@ -979,7 +979,7 @@ public final class Universe {
         }
 
         private void load() {
-            lum = Grid.load(albedo, 2048);
+            lum = Grid.load(albedo);
             if (kind == K_GIANT) {
                 if (lum != null) {
                     rowMeans = lum.rowMeans();
@@ -990,9 +990,9 @@ public final class Universe {
                 }
                 return;
             }
-            hmap = Grid.load(heightFile, 4096);
+            hmap = Grid.load(heightFile);
             if (kind == K_EARTH) {
-                Grid spec = Grid.load(specFile, 4096);
+                Grid spec = Grid.load(specFile);
                 if (spec != null) {
                     if (spec.fracAbove(0.5f) < 0.5) for (int i = 0; i < spec.v.length; i++) spec.v[i] = 1.0f - spec.v[i]; // oceans are the majority: make them 1
                     waterHi = spec;
@@ -1328,16 +1328,16 @@ public final class Universe {
             std = (float) Math.sqrt(Math.max(0.0, s2 / Math.max(1, v.length) - m * m));
         }
 
-        /** Loads assets/solar/file as luminance, box-downsampled to at most maxW wide. 8 and 16 bit grey go through the raster (no gamma). Null if missing or unreadable. */
-        static Grid load(String file, int maxW) {
+        /** Loads assets/solar/file as luminance at its original dimensions. 8 and 16 bit grey go through the raster (no gamma). Null if missing or unreadable. */
+        static Grid load(String file) {
             Path p = asset(file);
             if (!Files.isRegularFile(p)) return null;
             try {
                 BufferedImage img = ImageIO.read(p.toFile());
                 if (img == null) return null;
                 int iw = img.getWidth(), ih = img.getHeight();
-                int step = Math.max(1, (iw + maxW - 1) / maxW);
-                int w = iw / step, h = ih / step;
+                int step = 1; // preserve every source pixel; no resolution cap or downsampling
+                int w = iw, h = ih;
                 if (w < 2 || h < 2) return null;
                 Raster ras = img.getRaster();
                 boolean gray = ras.getNumBands() == 1 && !(img.getColorModel() instanceof IndexColorModel);
