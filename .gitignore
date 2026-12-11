@@ -1,0 +1,4 @@
+# Keep the active Windows EXE build workflow tracked.
+# Ignore other workflow files unless they are explicitly added back.
+/.github/workflows/*
+!/.github/workflows/gradle.yml
