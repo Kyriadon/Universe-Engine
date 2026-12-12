@@ -113,11 +113,36 @@ public final class Shaders {
     public static double logDepthCoef(double farMetres) { return 2.0 / (Math.log(farMetres + 1.0) / Math.log(2.0)); }
     /** Angle of one texel at the centre of a cube face. */
     public static double texelAngle(int faceSize) { return 0.5 * Math.PI / Math.max(1, faceSize); }
-    /** Face size the bake should use: the body in focus gets more, the rest less (Jupiter 4096 wide needs no more than 2048). */
-    public static int faceSize(int kind, boolean focus, int maxTexture) {
-        int n = focus ? 2048 : 1024;
-        if (kind == K_GIANT) n = focus ? 2048 : 1024;
-        return (int) clamp(n, 256, Math.max(256, maxTexture));
+    /**
+     * Face size for an equirectangular source map.
+     *
+     * sourceResolution is the map's effective equirectangular width:
+     * min(width, 2 * height). At the centre of a cube face, one texel spans
+     * approximately 2 / faceSize radians; an equirectangular texel spans
+     * approximately 2 * PI / sourceResolution radians. Round the required
+     * size UP to a power of two so the cubemap does not undersample the source.
+     *
+     * Focused bodies may use the full source-driven size. Other bodies retain
+     * a smaller preview bake, which is upgraded when they become the focus.
+     * maxTexture is the actual GL_MAX_CUBE_MAP_TEXTURE_SIZE reported by the GPU.
+     */
+    public static int faceSize(int kind, boolean focus, int maxTexture, int sourceResolution) {
+        int baseline = focus ? 2048 : 1024;
+        int fromSource = sourceResolution > 0
+                ? nextPowerOfTwo(sourceResolution / Math.PI)
+                : baseline;
+        int wanted = focus
+                ? Math.max(baseline, fromSource)
+                : Math.max(baseline, Math.min(2048, fromSource));
+        return Math.max(1, Math.min(wanted, Math.max(1, maxTexture)));
+    }
+
+    private static int nextPowerOfTwo(double value) {
+        if (!Double.isFinite(value) || value <= 256.0) return 256;
+        long target = (long) Math.ceil(value);
+        long power = 256;
+        while (power < target && power < (1L << 30)) power <<= 1;
+        return (int) Math.min(power, Integer.MAX_VALUE);
     }
     /** Radius in metres of the sphere that contains everything the body program can draw: atmosphere, cloud top, aurora (460 km), rings. */
     public static double shellRadius(Universe.Body b, Look l) {
