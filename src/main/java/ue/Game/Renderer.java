@@ -289,6 +289,7 @@ public final class Renderer {
         final LayerStack stack;
         final Path[] files = new Path[5];
         Path ringFile;
+        int sourceResolution;
         boolean extraSources;
         int placeCube, cube0, cube1, cubeN = 1, ringTex;
         boolean aux, ready, needFull, failed, ringRequested;
@@ -450,6 +451,11 @@ public final class Renderer {
                 g.files[SRC_SPEC] = findAsset(base + "_spec.jpg");
                 g.files[SRC_HEIGHT] = findAsset(base + "_height.png");
                 g.extraSources = g.files[SRC_CLOUDS] != null || g.files[SRC_LIGHTS] != null || g.files[SRC_HEIGHT] != null;
+                // Read image headers only (no pixel decode) and retain the highest effective
+                // equirectangular resolution across all maps that feed this body's cubemap.
+                for (Path file : g.files) {
+                    g.sourceResolution = Math.max(g.sourceResolution, imageResolution(file));
+                }
             }
             if (b.ringOut > 0.0) g.ringFile = findAsset(base + "_rings.png");
             bodies[i] = g;
@@ -467,6 +473,37 @@ public final class Renderer {
             Path p = asset(name);
             return Files.isRegularFile(p) ? p : null;
         } catch (Throwable t) { return null; }
+    }
+
+    /** Returns min(width, 2 * height) for an equirectangular map without decoding its pixels. */
+    private static int imageResolution(Path path) {
+        if (path == null) return 0;
+        try (ImageInputStream in = ImageIO.createImageInputStream(path.toFile())) {
+            if (in == null) return 0;
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) return 0;
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width < 2 || height < 2) return 0;
+                return (int) Math.min(width, 2L * height);
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException ignored) {
+            return 0;
+        }
+    }
+
+    private int faceSize(BodyGpu body, boolean focus) {
+        int size = Shaders.faceSize(body.kind, focus, maxCube, body.sourceResolution);
+        // Keep a single bake (including its possible auxiliary cubemap and mip chains)
+        // within the configured cubemap VRAM budget. makeRoom() then budgets cached bodies.
+        long budget = Math.max(cubeBytes(256, true), vramBudgetBytes);
+        while (size > 256 && cubeBytes(size, true) > budget) size = Math.max(256, size / 2);
+        return size;
     }
 
     private static double clamp(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -902,7 +939,10 @@ public final class Renderer {
             try {
                 rd.setInput(in, true, true);
                 int w0 = rd.getWidth(0);
-                int sub = Math.max(1, w0 / Math.max(256, maxW));
+                int limit = Math.max(256, maxW);
+                // Ceiling division is required: floor division can leave a 6000 px
+                // source untouched when the GPU limit is 4096 px.
+                int sub = (int) Math.max(1L, ((long) w0 + limit - 1L) / limit);
                 ImageReadParam prm = rd.getDefaultReadParam();
                 if (sub > 1) prm.setSourceSubsampling(sub, sub, 0, 0);
                 BufferedImage img = rd.read(0, prm);
@@ -1138,13 +1178,13 @@ public final class Renderer {
         double bestScore = -1.0;
         for (BodyGpu g : bodies) {
             if (g.failed || g.b.type == Shaders.T_STAR || g.b.type == Shaders.T_BLACK_HOLE || !wantCube[g.idx]) continue;
-            int want = Shaders.faceSize(g.kind, g.idx == lastFocus, maxCube);
+            int want = faceSize(g, g.idx == lastFocus);
             if (g.ready && !g.needFull && g.cubeN >= want) continue;
             double score = (g.idx == lastFocus ? 1e9 : 0.0) + (g.ready ? 0.0 : 1e6) + sizePx[g.idx];
             if (score > bestScore) { bestScore = score; best = g; }
         }
         if (best == null) return;
-        int want = Shaders.faceSize(best.kind, best.idx == lastFocus, maxCube);
+        int want = faceSize(best, best.idx == lastFocus);
         boolean quick = !best.ready && best.extraSources;
         int size = quick ? Math.min(want, 1024) : want;
         makeRoom(cubeBytes(size, true));
