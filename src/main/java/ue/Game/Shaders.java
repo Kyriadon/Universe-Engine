@@ -116,33 +116,17 @@ public final class Shaders {
     /**
      * Face size for an equirectangular source map.
      *
-     * sourceResolution is the map's effective equirectangular width:
-     * min(width, 2 * height). At the centre of a cube face, one texel spans
-     * approximately 2 / faceSize radians; an equirectangular texel spans
-     * approximately 2 * PI / sourceResolution radians. Round the required
-     * size UP to a power of two so the cubemap does not undersample the source.
+     * sourceResolution is the effective source width (min(width, 2 * height)).
+     * Preserve that source-derived resolution exactly: OpenGL supports
+     * non-power-of-two cubemaps, so rounding to powers of two only wastes VRAM
+     * and changes the requested size. The only dimension limit applied here is
+     * GL_MAX_CUBE_MAP_TEXTURE_SIZE, which is imposed by the physical GPU.
      *
-     * Focused bodies may use the full source-driven size. Other bodies retain
-     * a smaller preview bake, which is upgraded when they become the focus.
-     * maxTexture is the actual GL_MAX_CUBE_MAP_TEXTURE_SIZE reported by the GPU.
+     * Bodies without a readable source map use a modest procedural baseline.
      */
     public static int faceSize(int kind, boolean focus, int maxTexture, int sourceResolution) {
-        int baseline = focus ? 2048 : 1024;
-        int fromSource = sourceResolution > 0
-                ? nextPowerOfTwo(sourceResolution / Math.PI)
-                : baseline;
-        int wanted = focus
-                ? Math.max(baseline, fromSource)
-                : Math.max(baseline, Math.min(2048, fromSource));
+        int wanted = sourceResolution > 0 ? sourceResolution : (focus ? 2048 : 1024);
         return Math.max(1, Math.min(wanted, Math.max(1, maxTexture)));
-    }
-
-    private static int nextPowerOfTwo(double value) {
-        if (!Double.isFinite(value) || value <= 256.0) return 256;
-        long target = (long) Math.ceil(value);
-        long power = 256;
-        while (power < target && power < (1L << 30)) power <<= 1;
-        return (int) Math.min(power, Integer.MAX_VALUE);
     }
     /** Radius in metres of the sphere that contains everything the body program can draw: atmosphere, cloud top, aurora (460 km), rings. */
     public static double shellRadius(Universe.Body b, Look l) {
