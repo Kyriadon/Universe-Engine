@@ -259,7 +259,7 @@ public final class Renderer {
     /** New terrain tiles uploaded per frame. */
     public int tilesPerFrame = 4;
     public int maxGpuTiles = 480;
-    /** VRAM the baked cubemaps may take before the least recently seen body is evicted. */
+    /** Cache-management budget for evicting inactive cubemaps; it never reduces a body's requested resolution. */
     public long vramBudgetBytes = 1024L << 20;
     public double terrainRadii = 12.0;
     /** Wind sound of Effects.Clouds (assets/sounds/wind.midi): runs while a body with clouds is drawn, stops when none is. */
@@ -497,13 +497,9 @@ public final class Renderer {
         }
     }
 
+    /** The requested source resolution is never reduced to fit the cache budget. */
     private int faceSize(BodyGpu body, boolean focus) {
-        int size = Shaders.faceSize(body.kind, focus, maxCube, body.sourceResolution);
-        // Keep a single bake (including its possible auxiliary cubemap and mip chains)
-        // within the configured cubemap VRAM budget. makeRoom() then budgets cached bodies.
-        long budget = Math.max(cubeBytes(256, true), vramBudgetBytes);
-        while (size > 256 && cubeBytes(size, true) > budget) size = Math.max(256, size / 2);
-        return size;
+        return Shaders.faceSize(body.kind, focus, maxCube, body.sourceResolution);
     }
 
     private static double clamp(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -914,11 +910,15 @@ public final class Renderer {
     //  SOURCE MAPS: decode on a worker, upload one per frame on the GL thread
     // =================================================================================================================================================
 
-    /** Worker thread. Decodes the maps of one body; each is subsampled so it is no wider than the bake needs. */
+    /**
+     * Worker thread. Preserve every source pixel that fits in one OpenGL 2D texture.
+     * maxTex is queried from GL_MAX_TEXTURE_SIZE; it is a hardware limit, not a
+     * renderer quality setting. Images exceeding it need virtual/tiled texturing.
+     */
     private Img[] decodeSources(BodyGpu g, boolean quick, int faceN) {
         Img[] out = new Img[5];
-        int maxW = Math.min(maxTex, Math.max(2048, 4 * faceN));
-        int maxH = Math.min(maxTex, Math.max(1024, 2 * faceN));
+        int maxW = Math.max(1, maxTex);
+        int maxH = Math.max(1, maxTex);
         out[SRC_ALBEDO] = readImg(g.files[SRC_ALBEDO], M_COLOR, maxW);
         out[SRC_SPEC] = readImg(g.files[SRC_SPEC], M_LUM, maxW);
         if (!quick) {
@@ -939,10 +939,14 @@ public final class Renderer {
             try {
                 rd.setInput(in, true, true);
                 int w0 = rd.getWidth(0);
-                int limit = Math.max(256, maxW);
-                // Ceiling division is required: floor division can leave a 6000 px
-                // source untouched when the GPU limit is 4096 px.
-                int sub = (int) Math.max(1L, ((long) w0 + limit - 1L) / limit);
+                int h0 = rd.getHeight(0);
+                int limit = Math.max(1, maxW);
+                // No quality/downscale heuristic: only subsample when one source
+                // dimension exceeds GL_MAX_TEXTURE_SIZE, which a single GL_TEXTURE_2D
+                // cannot legally exceed. Use the larger axis so both dimensions fit.
+                long subW = ((long) w0 + limit - 1L) / limit;
+                long subH = ((long) h0 + limit - 1L) / limit;
+                int sub = (int) Math.max(1L, Math.max(subW, subH));
                 ImageReadParam prm = rd.getDefaultReadParam();
                 if (sub > 1) prm.setSourceSubsampling(sub, sub, 0, 0);
                 BufferedImage img = rd.read(0, prm);
@@ -1186,7 +1190,7 @@ public final class Renderer {
         if (best == null) return;
         int want = faceSize(best, best.idx == lastFocus);
         boolean quick = !best.ready && best.extraSources;
-        int size = quick ? Math.min(want, 1024) : want;
+        int size = want; // even the first focused bake uses the full source-derived resolution
         makeRoom(cubeBytes(size, true));
         startJob(best, quick, size);
     }
